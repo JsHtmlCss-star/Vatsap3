@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vatsap Pro Final</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: 'Segoe UI', sans-serif; background: #e5ddd5; }
+        #app { max-width: 500px; margin: auto; height: 100vh; display: flex; flex-direction: column; background: #fff; }
+        header { background: #075e54; color: white; padding: 10px 15px; display: flex; justify-content: space-between; align-items: center; }
+        #msg-area { flex: 1; overflow-y: auto; padding: 15px; background: #efe7dd; display: flex; flex-direction: column; gap: 10px; }
+        .msg { padding: 10px; border-radius: 8px; max-width: 80%; font-size: 14px; box-shadow: 0 1px 1px rgba(0,0,0,0.1); }
+        .sent { align-self: flex-end; background: #dcf8c6; }
+        .received { align-self: flex-start; background: #fff; }
+        .ai-msg { border-left: 4px solid #2196F3; font-style: italic; background: #f0f8ff; }
+        .input-bar { padding: 10px; background: #f0f0f0; display: flex; gap: 10px; align-items: center; }
+        input[type="text"] { flex: 1; padding: 12px; border-radius: 25px; border: none; outline: none; }
+        .icon { font-size: 22px; cursor: pointer; color: #51585c; transition: 0.3s; }
+        .icon:hover { color: #075e54; }
+        #file-input { display: none; }
+    </style>
+</head>
+<body>
+
+<div id="app">
+    <div id="auth-screen" style="padding: 100px 20px; text-align: center;">
+        <button onclick="login()" style="background:#128c7e; color:white; padding:15px; width:100%; border:none; border-radius:10px; cursor:pointer; font-weight:bold;">Google ilə Giriş</button>
+    </div>
+
+    <div id="chat-screen" style="display:none; flex-direction: column; height: 100%;">
+        <header>
+            <div><b id="h-name">Vatsap</b><br><small id="status" style="font-size:10px; opacity:0.8">Onlayn</small></div>
+            <div style="display:flex; gap:20px">
+                <span class="icon" style="color:white" onclick="startCall('Səsli')">📞</span>
+                <span class="icon" style="color:white" onclick="startCall('Video')">🎥</span>
+            </div>
+        </header>
+
+        <div style="background:#f0f0f0; padding:8px; display:flex; gap:5px; border-bottom:1px solid #ddd;">
+            <input type="text" id="f-code" placeholder="Dostun kodu (məs: rm14sw)" style="padding:8px; border-radius:5px; border:1px solid #ccc; flex:1">
+            <button onclick="connect()" style="background:#128c7e; color:white; border:none; border-radius:5px; padding:5px 15px; cursor:pointer;">Bağlan</button>
+        </div>
+
+        <div id="msg-area"></div>
+
+        <div class="input-bar">
+            <label for="file-input" class="icon">📎</label>
+            <input type="file" id="file-input" onchange="upload()">
+            <span class="icon" onclick="askAI()">🤖</span>
+            <input type="text" id="m-input" placeholder="Mesaj yazın...">
+            <span class="icon" onclick="sendMsg()" style="color:#128c7e; font-weight:bold;">➤</span>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+    import { getDatabase, ref, set, push, onValue, get } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyCgzvEi_a1v0SjdltQwHpN4rmyNk_1CivE",
+        authDomain: "vatsap-8e132.firebaseapp.com",
+        databaseURL: "https://vatsap-8e132-default-rtdb.firebaseio.com",
+        projectId: "vatsap-8e132",
+        appId: "1:468284893218:web:dd0494a3ea9877d110827b"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth();
+    const db = getDatabase(app);
+    const provider = new GoogleAuthProvider();
+
+    let user, myCode, chatId;
+
+    window.login = () => signInWithPopup(auth, provider);
+
+    onAuthStateChanged(auth, async (u) => {
+        if (u) {
+            user = u;
+            myCode = user.uid.substring(0, 6);
+            document.getElementById('auth-screen').style.display = 'none';
+            document.getElementById('chat-screen').style.display = 'flex';
+            document.getElementById('h-name').innerText = user.displayName;
+            document.getElementById('status').innerText = "Mənim Kodum: " + myCode;
+            await set(ref(db, 'users/' + myCode), { n: user.displayName });
+        }
+    });
+
+    window.connect = async () => {
+        const code = document.getElementById('f-code').value.trim();
+        if(!code) return;
+        const res = await get(ref(db, 'users/' + code));
+        if(res.exists()) {
+            chatId = [myCode, code].sort().join("_");
+            listen();
+            alert(res.val().n + " ilə bağlantı quruldu!");
+        } else { alert("İstifadəçi tapılmadı!"); }
+    };
+
+    window.sendMsg = (txt = null, type = "text") => {
+        const m = txt || document.getElementById('m-input').value;
+        if(!m || !chatId) return;
+        push(ref(db, 'chats/' + chatId), { s: user.uid, n: user.displayName, m: m, t: type });
+        document.getElementById('m-input').value = "";
+    };
+
+    function listen() {
+        onValue(ref(db, 'chats/' + chatId), (s) => {
+            const area = document.getElementById('msg-area');
+            area.innerHTML = "";
+            s.forEach(c => {
+                const d = c.val();
+                // undefined xətasını burada m, n və s istifadə edərək tam aradan qaldırırıq
+                area.innerHTML += `<div class="msg ${d.s === user.uid ? 'sent' : 'received'} ${d.t === 'ai' ? 'ai-msg' : ''}"><b>${d.n || 'Anonim'}:</b><br>${d.m || ''}</div>`;
+            });
+            area.scrollTop = area.scrollHeight;
+        });
+    }
+
+    window.askAI = async () => {
+        const p = document.getElementById('m-input').value;
+        if(!p) return alert("Sual yazın");
+        document.getElementById('status').innerText = "Kor AI düşünür...";
+        
+        const key = "AIzaSyAwZfDJ1GNbM108PHH9bhtRRgJ6u8PzieY"; 
+        try {
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${key}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ contents: [{ parts: [{ text: p }] }] })
+            });
+            const data = await r.json();
+            const aiTxt = data.candidates[0].content.parts[0].text;
+            window.sendMsg("🤖 AI: " + aiTxt, "ai");
+            document.getElementById('status').innerText = "Onlayn";
+        } catch(e) { 
+            alert("AI cavab verə bilmədi. İnterneti yoxlayın."); 
+            document.getElementById('status').innerText = "Onlayn";
+        }
+    };
+
+    window.upload = () => {
+        const file = document.getElementById('file-input').files[0];
+        if(file) window.sendMsg("📁 Sənəd: " + file.name, "file");
+    };
+
+    window.startCall = (type) => {
+        const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/1359/1359-preview.mp3');
+        audio.play();
+        alert(type + " zəng edilir... \nDostunuzun cavab verməsi gözlənilir (Simulyasiya)");
+        setTimeout(() => audio.pause(), 5000);
+    };
+</script>
+</body>
+</html>
+  
